@@ -37,7 +37,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 .slot{display:flex;flex-direction:column;gap:8px}
 .ring{position:relative;width:100%;aspect-ratio:1;border-radius:50%;overflow:hidden;background:radial-gradient(circle,#1c1530 0%,#0b0812 75%)}
 .slot input{min-height:44px;border-radius:12px;border:1px solid #3a3050;background:#120e1c;color:var(--ink);font:16px "Nunito Sans",sans-serif;padding:8px 10px;width:100%}
-.slot .info{color:var(--soft);font-size:13px;min-height:2.6em}
+.slot .info{color:var(--soft);font-size:13px;min-height:4em}
 .slot button{flex:0 0 auto}
 @media(max-width:520px){.pair{grid-template-columns:1fr}}
 footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
@@ -76,7 +76,7 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 <div id="stat" style="color:var(--soft);font-size:12px"></div>
 </section>
 <section id="zdMode" hidden>
-<p class="lead">Powiedz zdanie, na przykład „kocham cię”. Każda sylaba stanie się pierścieniem mandali. Potem powiedz to samo z inną emocją i porównaj oba odciski.</p>
+<p class="lead">Powiedz zdanie, na przykład „kocham cię”. Każda sylaba stanie się pierścieniem mandali. Potem powiedz to samo z inną emocją i porównaj oba odciski. Wyraźnie zagraj emocję – im większa różnica w głosie, tym większa w obrazie.</p>
 <div class="pair">
   <div class="slot">
     <div class="ring"><canvas id="zA"></canvas></div>
@@ -95,7 +95,7 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 <div class="row"><button id="zSave">Zapisz porównanie</button></div>
 <div id="zmsg" style="min-height:1.5em;color:var(--acc);font-size:14px;margin-top:10px"></div>
 </section>
-<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 7</footer>
+<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 8</footer>
 </main>
 
 <script>
@@ -304,9 +304,6 @@ function stopRec(){
   const segs=syllables(r.frames);
   if(!segs.length){s.info.textContent='Nic nie słychać. Powiedz zdanie głośniej i bliżej iPada.';return}
   s.segs=segs;
-  const avg=segs.reduce((a,b)=>a+b.f,0)/segs.length;
-  const n=segs.length,pl=n===1?'sylaba':(n%10>=2&&n%10<=4&&(n%100<12||n%100>14))?'sylaby':'sylab';
-  s.info.textContent=n+' '+pl+' · średni ton '+Math.round(avg)+' Hz';
   drawMandala(r.k,segs);
 }
 function syllables(F){
@@ -335,31 +332,48 @@ function syllables(F){
       const fs=seg.map(x=>x.f).filter(Boolean).sort((p,q)=>p-q);
       const f=fs.length?fs[fs.length>>1]:0;
       const v=seg.filter(x=>x.f);const slope=v.length>2?Math.log2(v[v.length-1].f/v[0].f):0;
-      out.push({f:f||150,voiced:fs.length/seg.length,r:seg.reduce((p,x)=>p+x.r,0)/seg.length,c:seg.reduce((p,x)=>p+x.c,0)/seg.length,len:seg.length,slope});
+      const rs=seg.map(x=>x.r),rmx=Math.max(...rs);let att=0;for(let q=0;q<Math.min(5,seg.length-1);q++)att=Math.max(att,rs[q+1]-rs[q]);
+      const lf=fs.map(z=>Math.log2(z)),lm=lf.length?lf.reduce((p,z)=>p+z,0)/lf.length:0,vr=lf.length>2?Math.sqrt(lf.reduce((p,z)=>p+(z-lm)*(z-lm),0)/lf.length):0;
+      out.push({f:f||150,voiced:fs.length/seg.length,r:rs.reduce((p,z)=>p+z,0)/seg.length,c:seg.reduce((p,x)=>p+x.c,0)/seg.length,len:seg.length,slope,att:rmx?att/rmx:0,vr,t0:cuts[c]});
     }
   }
-  return out.slice(0,14);
+  const span=out.length>1?(out[out.length-1].t0+out[out.length-1].len-out[0].t0):(out[0]?out[0].len:1);
+  out.tempo=out.length/(span*0.02);
+  const res=out.slice(0,14);res.tempo=out.tempo;return res;
 }
 function mix(a,b,t){const h=x=>[1,3,5].map(i=>parseInt(x.substr(i,2),16));const A=h(a),B=h(b);return'rgb('+A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')+')'}
+function feats(segs){
+  const cl=(v,a,b)=>Math.max(0,Math.min(1,(v-a)/(b-a)));
+  const fAvg=segs.reduce((p,s)=>p+s.f,0)/segs.length;
+  return{
+    pitch:cl(Math.log2(fAvg),Math.log2(110),Math.log2(380)),
+    loud:cl(segs.reduce((p,s)=>p+s.r,0)/segs.length,0.006,0.09),
+    sharp:cl(segs.reduce((p,s)=>p+s.att,0)/segs.length,0.08,0.45),
+    bright:cl(segs.reduce((p,s)=>p+s.c,0)/segs.length,800,2400),
+    tempo:cl(segs.tempo||3,2,7),fAvg};
+}
 function drawMandala(k,segs){
-  const c=slots[k].cv,w=fit(c),x=c.getContext('2d'),cx=w/2,R=w*0.47;
-  const n=segs.length,band=R*0.86/n,rmax=Math.max(...segs.map(s=>s.r));
+  const c=slots[k].cv,w=fit(c),x=c.getContext('2d'),cx=w/2,R=w*0.47,G=feats(segs);
+  const n=segs.length,hole=R*(0.32-0.24*G.tempo),band=(R*0.97-hole)/n;
+  const cl=(v,a,b)=>Math.max(0,Math.min(1,(v-a)/(b-a)));
   const dots=segs.map((s,i)=>{
-    const t=Math.max(0,Math.min(1,Math.log(s.f/80)/Math.log(450/80)));
-    const petals=3+Math.round(t*13);
-    const loud=s.r/rmax;
-    const amp=band*(0.18+0.42*loud);
-    const ct=Math.max(0,Math.min(1,(s.c-900)/2600));
-    const col=mix('#f7d98b','#bfe0ff',ct),col2=mix('#ffe9b8','#e8f4ff',ct);
-    const r0=R*0.1+band*(i+0.5),ph=s.slope*Math.PI,cnt=Math.round(900+1600*loud),th=1+3*loud*(w/600);
+    const t=cl(Math.log2(s.f),Math.log2(110),Math.log2(380));
+    const petals=3+Math.round(t*21);
+    const loud=cl(s.r,0.006,0.09),sh=cl(s.att,0.08,0.45),br=cl(s.c,800,2400);
+    const amp=band*(0.12+0.75*loud);
+    const col=mix('#f2c75c','#a9d8ff',br),col2=mix('#ffe2a0','#e6f5ff',br);
+    const r0=hole+band*(i+0.5),ph=s.slope*Math.PI,cnt=Math.round(500+2600*loud),th=(0.6+4*loud)*(w/600);
+    const pw=1+6*sh,wob=Math.min(1,s.vr*6);
     const pts=new Float32Array(cnt*3);
     for(let j=0;j<cnt;j++){
       const a=Math.random()*Math.PI*2,second=j%4===0;
-      const rr=r0+(second?amp*0.5*Math.cos(2*petals*a+ph):amp*Math.cos(petals*a+ph))+(Math.random()-0.5)*th*2*(1.2-s.voiced*0.6);
+      const cc=Math.cos(petals*a+ph),shape=Math.sign(cc)*Math.pow(Math.abs(cc),pw);
+      const rr=r0+(second?amp*0.45*Math.cos(2*petals*a+ph):amp*shape)+amp*0.35*wob*Math.sin(petals*3*a)+(Math.random()-0.5)*th*2;
       pts[j*3]=cx+rr*Math.cos(a);pts[j*3+1]=cx+rr*Math.sin(a);pts[j*3+2]=second?1:0;
     }
     return{pts,col,col2,cnt};
   });
+  slots[k].info.textContent='ton '+Math.round(G.fAvg)+' Hz · głośność '+Math.round(G.loud*100)+'% · tempo '+(segs.tempo||0).toFixed(1).replace('.',',')+' syl/s · ostrość '+Math.round(G.sharp*100)+'% · barwa '+(G.bright<0.4?'ciepła':G.bright>0.6?'chłodna':'pośrednia');
   let i=0;x.clearRect(0,0,w,w);
   const sz=Math.max(1.2,w/450);
   (function ring(){
