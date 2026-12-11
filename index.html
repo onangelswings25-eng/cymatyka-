@@ -46,7 +46,7 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 <body>
 <main>
 <h1>Zobacz swoją wibrację</h1>
-<div class="tabs"><button id="tT" class="act">Ton</button><button id="tZ">Zdanie</button></div>
+<div class="tabs"><button id="tT" class="act">Ton</button><button id="tZ">Zdanie</button><button id="tW">Woda</button></div>
 <section id="tonMode">
 <p class="lead">Zanuć jeden dźwięk i trzymaj go chwilę. Drobinki ułożą się we wzór Twojej wibracji. Zmień ton, a wzór się przesypie.</p>
 
@@ -95,7 +95,18 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 <div class="row"><button id="zSave">Zapisz porównanie</button></div>
 <div id="zmsg" style="min-height:1.5em;color:var(--acc);font-size:14px;margin-top:10px"></div>
 </section>
-<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 8</footer>
+<section id="wMode" hidden>
+<p class="lead">Postaw szklankę wody obok iPada. Wpisz intencję, kliknij „Zacznij ładowanie” i nuć długi, równy ton albo spokojnie powtarzaj intencję. Im spójniejszy głos, tym szybciej mandala się buduje. Przy 100% woda jest naładowana.</p>
+<input id="wInt" placeholder="Twoja intencja, np. spokój i zdrowie" aria-label="Intencja" style="width:100%;min-height:48px;border-radius:12px;border:1px solid #3a3050;background:#120e1c;color:var(--ink);font:16px 'Nunito Sans',sans-serif;padding:10px 12px;margin-bottom:14px">
+<div class="ring" id="wStage" style="box-shadow:0 0 60px #2f7f9a33"><canvas id="wC"></canvas><div id="wPct" style="position:absolute;left:0;right:0;bottom:9%;text-align:center;font:600 22px 'Cormorant Garamond',serif;color:#8ef0e4;text-shadow:0 0 12px #000"></div></div>
+<label class="t">Spójność głosu teraz</label>
+<div style="height:10px;border-radius:5px;background:var(--panel);overflow:hidden"><div id="wCoh" style="height:100%;width:0;background:#8ef0e4;transition:width .2s"></div></div>
+<label class="t">Naładowanie</label>
+<div style="height:10px;border-radius:5px;background:var(--panel);overflow:hidden"><div id="wChg" style="height:100%;width:0;background:var(--acc)"></div></div>
+<div class="row"><button id="wGo" class="main">Zacznij ładowanie</button><button id="wSave">Zapisz etykietę</button></div>
+<div id="wMsg" style="min-height:1.5em;color:var(--acc);font-size:14px;margin-top:10px"></div>
+</section>
+<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 9</footer>
 </main>
 
 <script>
@@ -263,8 +274,11 @@ document.getElementById('save').addEventListener('click',()=>{
 
 // ===== tryb ZDANIE =====
 const tT=document.getElementById('tT'),tZ=document.getElementById('tZ'),tonMode=document.getElementById('tonMode'),zdMode=document.getElementById('zdMode');
-tT.onclick=()=>{tonMode.hidden=false;zdMode.hidden=true;tT.classList.add('act');tZ.classList.remove('act')};
-tZ.onclick=()=>{if(stream)micOff();tonMode.hidden=true;zdMode.hidden=false;tZ.classList.add('act');tT.classList.remove('act');for(const k of'AB')if(!slots[k].segs)emptyRing(k)};
+const tW=document.getElementById('tW'),wMode=document.getElementById('wMode');
+function show(m){if(stream)micOff();if(typeof wStop==='function'&&wRun)wStop(false);tonMode.hidden=m!=='t';zdMode.hidden=m!=='z';wMode.hidden=m!=='w';tT.classList.toggle('act',m==='t');tZ.classList.toggle('act',m==='z');tW.classList.toggle('act',m==='w')}
+tT.onclick=()=>show('t');
+tZ.onclick=()=>{show('z');for(const k of'AB')if(!slots[k].segs)emptyRing(k)};
+tW.onclick=()=>{show('w');wDraw(true)};
 const zlvl=document.getElementById('zlvl'),zmsg=document.getElementById('zmsg');
 const slots={A:{cv:document.getElementById('zA'),btn:document.getElementById('rA'),info:document.getElementById('iA'),lab:document.getElementById('lA')},
              B:{cv:document.getElementById('zB'),btn:document.getElementById('rB'),info:document.getElementById('iB'),lab:document.getElementById('lB')}};
@@ -392,6 +406,82 @@ document.getElementById('zSave').onclick=()=>{
   x.fillStyle='#0d0a14';x.fillRect(0,0,o.width,o.height);
   [[A,slots.A.lab.value],[B,slots.B.lab.value]].forEach(([c,l],i)=>{const ox=pad+i*(w+pad);x.drawImage(c,ox,pad);x.fillStyle='#e8c46a';x.font=Math.round(w/14)+'px Cormorant Garamond,serif';x.textAlign='center';x.fillText(l,ox+w/2,w+pad*2.2)});
   o.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='lustro-emocji.png';a.click()});
+};
+
+// ===== tryb WODA =====
+const wC=document.getElementById('wC'),wx=wC.getContext('2d'),wCoh=document.getElementById('wCoh'),wChg=document.getElementById('wChg'),wPct=document.getElementById('wPct'),wMsg=document.getElementById('wMsg'),wGo=document.getElementById('wGo'),wInt=document.getElementById('wInt');
+const WN=7000,wa=new Float32Array(WN),wring=new Uint8Array(WN),wj=new Float32Array(WN),wsec=new Float32Array(8);
+for(let i=0;i<WN;i++){wa[i]=Math.random()*Math.PI*2;wring[i]=i%5;wj[i]=Math.random()*2-1}
+let wRun=null,wcoh=0,wcs=0,wchg=0,wpet=8,wDone=false,wT=0;
+function wDraw(force){
+  const w=fit(wC),cx=w/2,R=w*0.46;
+  wx.clearRect(0,0,w,w);
+  const rings=Math.min(5,1+Math.floor(wchg*5)),dis=1-wcs;
+  wT+=0.016;
+  for(let k=0;k<8;k++)wsec[k]=Math.sin(wT*0.9+k*1.7);
+  const sz=Math.max(1.2,w/450);
+  for(let i=0;i<WN;i++){
+    const rg=wring[i];if(rg>=rings)continue;
+    const a=wa[i],pet=wpet+rg*2,rb=R*(0.16+0.15*rg),amp=R*0.06*(1+rg*0.15);
+    const sec=wsec[Math.floor(((a/(Math.PI*2))*8))%8];
+    let r=rb+amp*Math.cos(pet*a+rg*0.6)+dis*(R*0.1*sec+R*0.06*wj[i]*Math.sin(wT*3+i))+wj[i]*R*0.006;
+    const aa=a+dis*0.15*sec;
+    wx.globalAlpha=(rg===rings-1&&wchg<1?0.35+0.65*((wchg*5)%1):0.85)*(0.55+0.45*Math.abs(wj[i]));
+    wx.fillStyle=rg%2?'#8ef0e4':'#f2d58a';
+    wx.fillRect(cx+r*Math.cos(aa),cx+r*Math.sin(aa),sz,sz);
+  }
+  wx.globalAlpha=1;
+  if(wDone){wx.strokeStyle='#8ef0e455';wx.lineWidth=w/150;wx.beginPath();wx.arc(cx,cx,R*0.97,0,Math.PI*2);wx.stroke()}
+}
+function wLoop(){if(!wMode.hidden){wcs+=(wcoh-wcs)*0.08;wDraw()}requestAnimationFrame(wLoop)}
+wLoop();
+function cohOf(F){
+  const v=F.filter(x=>x.f&&x.r>0.004);if(v.length<10)return 0;
+  const cl=(z)=>Math.max(0,Math.min(1,z));
+  const lf=v.map(x=>Math.log2(x.f)),m=lf.reduce((p,z)=>p+z,0)/lf.length;
+  const sd=Math.sqrt(lf.reduce((p,z)=>p+(z-m)*(z-m),0)/lf.length);
+  let jump=0;for(let i=1;i<lf.length;i++)jump+=Math.abs(lf[i]-lf[i-1]);jump/=lf.length-1;
+  const rs=v.map(x=>x.r),rm=rs.reduce((p,z)=>p+z,0)/rs.length,cv=Math.sqrt(rs.reduce((p,z)=>p+(z-rm)*(z-rm),0)/rs.length)/rm;
+  return Math.sqrt(v.length/F.length)*(0.45*cl(1-sd/0.15)+0.3*cl(1-jump/0.04)+0.25*cl(1-cv/0.6));
+}
+async function wStart(){
+  if(wRun){wStop(false);return}
+  ensure();let st;
+  try{st=await navigator.mediaDevices.getUserMedia({audio:true})}catch(err){wMsg.textContent='Mikrofon nie ruszył: '+(err&&err.name?err.name:err);return}
+  ensure();
+  if(wDone){wchg=0;wDone=false}
+  const sa=ac.createAnalyser();sa.fftSize=2048;const node=ac.createMediaStreamSource(st);node.connect(sa);
+  const g=ac.createGain();g.gain.value=0;sa.connect(g);g.connect(ac.destination);
+  const tb=new Float32Array(sa.fftSize),F=[],fs=[];
+  wRun={st,node};wGo.textContent='Przerwij';wGo.classList.add('on');wMsg.textContent='Nuć albo mów intencję. Woda słucha.';
+  wRun.iv=setInterval(()=>{
+    sa.getFloatTimeDomainData(tb);const [f,r]=pitch(tb,ac.sampleRate);
+    F.push({f,r});if(F.length>60)F.shift();
+    if(f&&r>0.004){fs.push(f);if(fs.length===60){const md=fs.slice().sort((p,q)=>p-q)[30];wpet=4+Math.round(Math.max(0,Math.min(1,Math.log2(md/110)/Math.log2(380/110)))*10)}}
+    wcoh=cohOf(F);
+    if(wcoh>0.45)wchg=Math.min(1,wchg+0.02*wcoh/25);
+    wCoh.style.width=Math.round(wcoh*100)+'%';wChg.style.width=Math.round(wchg*100)+'%';
+    wPct.textContent=Math.round(wchg*100)+'%';
+    if(wchg>=1)wStop(true);
+  },20);
+}
+function wStop(done){
+  if(!wRun)return;clearInterval(wRun.iv);wRun.st.getTracks().forEach(t=>t.stop());try{wRun.node.disconnect()}catch(_){}
+  wRun=null;wcoh=done?1:0;wCoh.style.width=done?'100%':'0';wGo.classList.remove('on');
+  if(done){wDone=true;wGo.textContent='Naładuj kolejną wodę';wPct.textContent='naładowana';wMsg.textContent='Woda naładowana. Zapisz etykietę – możesz ją wydrukować i nakleić na butelkę.'}
+  else{wGo.textContent='Wznów ładowanie';wMsg.textContent='Przerwane przy '+Math.round(wchg*100)+'%. Możesz wznowić.'}
+}
+wGo.onclick=wStart;
+document.getElementById('wSave').onclick=()=>{
+  if(wRun)wStop(false);
+  const w=wC.width,pad=Math.round(w*0.08),o=document.createElement('canvas');o.width=w+pad*2;o.height=w+pad*4.6;const x=o.getContext('2d');
+  x.fillStyle='#0b1220';x.fillRect(0,0,o.width,o.height);x.drawImage(wC,pad,pad);
+  x.textAlign='center';x.fillStyle='#f2d58a';x.font='600 '+Math.round(w/13)+'px Cormorant Garamond,serif';
+  x.fillText(wInt.value.trim()||'Moja intencja',o.width/2,w+pad*2.3);
+  const d=new Date(),ds=d.getDate()+'.'+(d.getMonth()+1)+'.'+d.getFullYear();
+  x.fillStyle='#8ef0e4';x.font=Math.round(w/30)+'px Nunito Sans,sans-serif';
+  x.fillText((wDone?'naładowana głosem · ':'w trakcie ładowania · ')+ds+' · Happy M.',o.width/2,w+pad*3.4);
+  o.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='woda-etykieta.png';a.click()});
 };
 loop();
 }
