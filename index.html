@@ -62,7 +62,7 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 <div id="meter" style="height:8px;border-radius:4px;background:var(--panel);margin-top:14px;overflow:hidden"><div id="lvl" style="height:100%;width:0;background:var(--acc)"></div></div>
 <div id="msg"></div>
 <div id="stat" style="color:var(--soft);font-size:12px"></div>
-<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 5</footer>
+<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 6</footer>
 </main>
 
 <script>
@@ -148,9 +148,11 @@ function pitch(b,sr){
   if(!bl||best/e<0.2)return [0,rms];
   return [sr/bl,rms];
 }
+let voiced=0;
 function setTone(f,v){
-  vol=v;
-  if(!f){hzEl.textContent='';return}
+  if(!f){voiced=0;vol=0;hzEl.textContent='';return}
+  voiced++;vol=voiced>=8?v:0;
+  if(voiced<8)return;
   const mi=modeFor(f);
   if(!cur){cur=modes[mi];lastMode=mi}
   else if(mi!==lastMode){stable++;if(stable>6){lastMode=mi;stable=0;cur=modes[mi]}}else stable=0;
@@ -172,16 +174,26 @@ function plug(node){
   src=node;src.connect(an);
 }
 
-document.getElementById('mic').addEventListener('click',async e=>{
+let stream=null;
+const micBtn=document.getElementById('mic');
+function micOff(){
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  if(src){try{src.disconnect()}catch(_){}src=null}
+  vol=0;voiced=0;hzEl.textContent='';lvl.style.width='0';stat.textContent='';
+  micBtn.textContent='Włącz mikrofon';micBtn.classList.remove('on');
+  msg.textContent='Mikrofon wyłączony. Wzór zatrzymany – możesz go spokojnie zapisać.';
+}
+micBtn.addEventListener('click',async e=>{
+  if(stream){micOff();return}
   ensure();
   try{
-    const st=await navigator.mediaDevices.getUserMedia({audio:true});
+    stream=await navigator.mediaDevices.getUserMedia({audio:true});
     ensure();
-    plug(ac.createMediaStreamSource(st));
+    plug(ac.createMediaStreamSource(stream));
     const g=ac.createGain();g.gain.value=0;an.connect(g);g.connect(ac.destination);
-    hint.style.display='none';e.target.textContent='Mikrofon słucha';e.target.classList.add('on');
-    msg.textContent=ac.state==='running'?'Zanuć jeden ton i przytrzymaj go kilka sekund.':'Dotknij ekranu jeszcze raz, żeby uruchomić dźwięk.';
-  }catch(err){msg.textContent='Mikrofon nie ruszył: '+(err&&err.name?err.name:err)}
+    hint.style.display='none';micBtn.textContent='Wyłącz mikrofon';micBtn.classList.add('on');
+    msg.textContent=ac.state==='running'?'Zanuć jeden ton i przytrzymaj go kilka sekund. Gdy wzór Ci się spodoba, wyłącz mikrofon.':'Dotknij ekranu jeszcze raz, żeby uruchomić dźwięk.';
+  }catch(err){stream=null;msg.textContent='Mikrofon nie ruszył: '+(err&&err.name?err.name:err)}
 });
 
 document.getElementById('file').addEventListener('change',async e=>{
@@ -209,6 +221,7 @@ tone.addEventListener('input',()=>{
 
 document.getElementById('scatter').addEventListener('click',scatter);
 document.getElementById('save').addEventListener('click',()=>{
+  if(stream)micOff();
   const o=document.createElement('canvas');o.width=W;o.height=W;const x=o.getContext('2d');
   x.fillStyle='#0d0a14';x.fillRect(0,0,W,W);x.drawImage(cv,0,0);
   o.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='moj-ton.png';a.click()});
