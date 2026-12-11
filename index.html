@@ -30,12 +30,24 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 .sw{display:flex;gap:10px;margin-top:8px}
 .sw button{flex:0 0 44px;min-height:44px;border-radius:50%;padding:0}
 #msg{min-height:1.5em;color:var(--acc);font-size:14px;margin-top:10px}
+.tabs{display:flex;gap:8px;margin:6px 0 16px}
+.tabs button{flex:1;min-height:44px}
+.tabs button.act{background:var(--acc);color:#1a1205}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.slot{display:flex;flex-direction:column;gap:8px}
+.ring{position:relative;width:100%;aspect-ratio:1;border-radius:50%;overflow:hidden;background:radial-gradient(circle,#1c1530 0%,#0b0812 75%)}
+.slot input{min-height:44px;border-radius:12px;border:1px solid #3a3050;background:#120e1c;color:var(--ink);font:16px "Nunito Sans",sans-serif;padding:8px 10px;width:100%}
+.slot .info{color:var(--soft);font-size:13px;min-height:2.6em}
+.slot button{flex:0 0 auto}
+@media(max-width:520px){.pair{grid-template-columns:1fr}}
 footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 </style>
 </head>
 <body>
 <main>
-<h1>Zobacz swój ton</h1>
+<h1>Zobacz swoją wibrację</h1>
+<div class="tabs"><button id="tT" class="act">Ton</button><button id="tZ">Zdanie</button></div>
+<section id="tonMode">
 <p class="lead">Zanuć jeden dźwięk i trzymaj go chwilę. Drobinki ułożą się we wzór Twojej wibracji. Zmień ton, a wzór się przesypie.</p>
 
 <div id="stage">
@@ -62,7 +74,28 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 <div id="meter" style="height:8px;border-radius:4px;background:var(--panel);margin-top:14px;overflow:hidden"><div id="lvl" style="height:100%;width:0;background:var(--acc)"></div></div>
 <div id="msg"></div>
 <div id="stat" style="color:var(--soft);font-size:12px"></div>
-<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 6</footer>
+</section>
+<section id="zdMode" hidden>
+<p class="lead">Powiedz zdanie, na przykład „kocham cię”. Każda sylaba stanie się pierścieniem mandali. Potem powiedz to samo z inną emocją i porównaj oba odciski.</p>
+<div class="pair">
+  <div class="slot">
+    <div class="ring"><canvas id="zA"></canvas></div>
+    <input id="lA" value="z miłością" aria-label="Opis nagrania A">
+    <button id="rA" class="main">Nagraj A</button>
+    <div class="info" id="iA">Kliknij, powiedz zdanie, kliknij jeszcze raz.</div>
+  </div>
+  <div class="slot">
+    <div class="ring"><canvas id="zB"></canvas></div>
+    <input id="lB" value="z irytacją" aria-label="Opis nagrania B">
+    <button id="rB" class="main">Nagraj B</button>
+    <div class="info" id="iB">To samo zdanie, inna emocja.</div>
+  </div>
+</div>
+<div id="zmeter" style="height:8px;border-radius:4px;background:var(--panel);margin-top:14px;overflow:hidden"><div id="zlvl" style="height:100%;width:0;background:var(--acc)"></div></div>
+<div class="row"><button id="zSave">Zapisz porównanie</button></div>
+<div id="zmsg" style="min-height:1.5em;color:var(--acc);font-size:14px;margin-top:10px"></div>
+</section>
+<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 7</footer>
 </main>
 
 <script>
@@ -227,6 +260,125 @@ document.getElementById('save').addEventListener('click',()=>{
   o.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='moj-ton.png';a.click()});
 });
 
+
+// ===== tryb ZDANIE =====
+const tT=document.getElementById('tT'),tZ=document.getElementById('tZ'),tonMode=document.getElementById('tonMode'),zdMode=document.getElementById('zdMode');
+tT.onclick=()=>{tonMode.hidden=false;zdMode.hidden=true;tT.classList.add('act');tZ.classList.remove('act')};
+tZ.onclick=()=>{if(stream)micOff();tonMode.hidden=true;zdMode.hidden=false;tZ.classList.add('act');tT.classList.remove('act');for(const k of'AB')if(!slots[k].segs)emptyRing(k)};
+const zlvl=document.getElementById('zlvl'),zmsg=document.getElementById('zmsg');
+const slots={A:{cv:document.getElementById('zA'),btn:document.getElementById('rA'),info:document.getElementById('iA'),lab:document.getElementById('lA')},
+             B:{cv:document.getElementById('zB'),btn:document.getElementById('rB'),info:document.getElementById('iB'),lab:document.getElementById('lB')}};
+let rec=null;
+function fit(c){const d=Math.min(window.devicePixelRatio||1,2),w=Math.round(c.clientWidth*d)||600;if(c.width!==w){c.width=w;c.height=w}return w}
+function emptyRing(k){const c=slots[k].cv,w=fit(c),x=c.getContext('2d');x.clearRect(0,0,w,w);x.fillStyle='#b9aecb';x.globalAlpha=.6;x.font=(w/16)+'px Nunito Sans,sans-serif';x.textAlign='center';x.fillText(k==='A'?'A':'B',w/2,w/2+w/40);x.globalAlpha=1}
+
+async function startRec(k){
+  if(rec){stopRec();return}
+  ensure();
+  let st;
+  try{st=await navigator.mediaDevices.getUserMedia({audio:true})}catch(err){zmsg.textContent='Mikrofon nie ruszył: '+(err&&err.name?err.name:err);return}
+  ensure();
+  const sa=ac.createAnalyser();sa.fftSize=2048;const node=ac.createMediaStreamSource(st);node.connect(sa);
+  const g=ac.createGain();g.gain.value=0;sa.connect(g);g.connect(ac.destination);
+  const tb=new Float32Array(sa.fftSize),fb=new Float32Array(sa.frequencyBinCount);
+  rec={k,st,node,sa,frames:[],t0:performance.now()};
+  slots[k].btn.textContent='Zakończ';slots[k].btn.classList.add('on');
+  slots[k].info.textContent='Nagrywam… powiedz zdanie.';zmsg.textContent='';
+  for(const o of'AB')if(o!==k)slots[o].btn.disabled=true;
+  rec.iv=setInterval(()=>{
+    sa.getFloatTimeDomainData(tb);sa.getFloatFrequencyData(fb);
+    const [f,r]=pitch(tb,ac.sampleRate);
+    let num=0,den=0;const bw=ac.sampleRate/sa.fftSize;
+    for(let i=Math.floor(80/bw);i<Math.min(fb.length,Math.floor(5000/bw));i++){const m=Math.pow(10,fb[i]/20);num+=i*bw*m;den+=m}
+    rec.frames.push({r,f,c:den?num/den:0});
+    zlvl.style.width=Math.min(100,r*800)+'%';
+    if(performance.now()-rec.t0>9000)stopRec();
+  },20);
+}
+function stopRec(){
+  if(!rec)return;const r=rec;rec=null;clearInterval(r.iv);
+  r.st.getTracks().forEach(t=>t.stop());try{r.node.disconnect()}catch(_){}
+  zlvl.style.width='0';
+  for(const o of'AB')slots[o].btn.disabled=false;
+  const s=slots[r.k];s.btn.textContent='Nagraj '+r.k+' jeszcze raz';s.btn.classList.remove('on');
+  const segs=syllables(r.frames);
+  if(!segs.length){s.info.textContent='Nic nie słychać. Powiedz zdanie głośniej i bliżej iPada.';return}
+  s.segs=segs;
+  const avg=segs.reduce((a,b)=>a+b.f,0)/segs.length;
+  const n=segs.length,pl=n===1?'sylaba':(n%10>=2&&n%10<=4&&(n%100<12||n%100>14))?'sylaby':'sylab';
+  s.info.textContent=n+' '+pl+' · średni ton '+Math.round(avg)+' Hz';
+  drawMandala(r.k,segs);
+}
+function syllables(F){
+  if(!F.length)return[];
+  const mx=Math.max(...F.map(x=>x.r));if(mx<0.004)return[];
+  const thr=Math.max(0.004,mx*0.12);
+  const sm=F.map((x,i)=>{let s=0,n=0;for(let j=i-2;j<=i+2;j++)if(F[j]){s+=F[j].r;n++}return s/n});
+  let runs=[],st=-1,gap=0;
+  for(let i=0;i<=F.length;i++){
+    const on=i<F.length&&sm[i]>thr;
+    if(on){if(st<0)st=i;gap=0}
+    else if(st>=0){gap++;if(gap>4||i===F.length){runs.push([st,i-gap]);st=-1;gap=0}}
+  }
+  const out=[];
+  for(const [a,b] of runs){
+    let cuts=[a];
+    for(let i=a+6;i<b-6;i++){
+      if(sm[i]<sm[i-1]&&sm[i]<=sm[i+1]){
+        let l=0,r=0;for(let j=Math.max(a,i-12);j<i;j++)l=Math.max(l,sm[j]);for(let j=i+1;j<=Math.min(b,i+12);j++)r=Math.max(r,sm[j]);
+        if(sm[i]<0.65*Math.min(l,r)&&i-cuts[cuts.length-1]>=6)cuts.push(i);
+      }
+    }
+    cuts.push(b);
+    for(let c=0;c<cuts.length-1;c++){
+      const seg=F.slice(cuts[c],cuts[c+1]+1);if(seg.length<4)continue;
+      const fs=seg.map(x=>x.f).filter(Boolean).sort((p,q)=>p-q);
+      const f=fs.length?fs[fs.length>>1]:0;
+      const v=seg.filter(x=>x.f);const slope=v.length>2?Math.log2(v[v.length-1].f/v[0].f):0;
+      out.push({f:f||150,voiced:fs.length/seg.length,r:seg.reduce((p,x)=>p+x.r,0)/seg.length,c:seg.reduce((p,x)=>p+x.c,0)/seg.length,len:seg.length,slope});
+    }
+  }
+  return out.slice(0,14);
+}
+function mix(a,b,t){const h=x=>[1,3,5].map(i=>parseInt(x.substr(i,2),16));const A=h(a),B=h(b);return'rgb('+A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')+')'}
+function drawMandala(k,segs){
+  const c=slots[k].cv,w=fit(c),x=c.getContext('2d'),cx=w/2,R=w*0.47;
+  const n=segs.length,band=R*0.86/n,rmax=Math.max(...segs.map(s=>s.r));
+  const dots=segs.map((s,i)=>{
+    const t=Math.max(0,Math.min(1,Math.log(s.f/80)/Math.log(450/80)));
+    const petals=3+Math.round(t*13);
+    const loud=s.r/rmax;
+    const amp=band*(0.18+0.42*loud);
+    const ct=Math.max(0,Math.min(1,(s.c-900)/2600));
+    const col=mix('#f7d98b','#bfe0ff',ct),col2=mix('#ffe9b8','#e8f4ff',ct);
+    const r0=R*0.1+band*(i+0.5),ph=s.slope*Math.PI,cnt=Math.round(900+1600*loud),th=1+3*loud*(w/600);
+    const pts=new Float32Array(cnt*3);
+    for(let j=0;j<cnt;j++){
+      const a=Math.random()*Math.PI*2,second=j%4===0;
+      const rr=r0+(second?amp*0.5*Math.cos(2*petals*a+ph):amp*Math.cos(petals*a+ph))+(Math.random()-0.5)*th*2*(1.2-s.voiced*0.6);
+      pts[j*3]=cx+rr*Math.cos(a);pts[j*3+1]=cx+rr*Math.sin(a);pts[j*3+2]=second?1:0;
+    }
+    return{pts,col,col2,cnt};
+  });
+  let i=0;x.clearRect(0,0,w,w);
+  const sz=Math.max(1.2,w/450);
+  (function ring(){
+    if(i>=dots.length)return;
+    const d=dots[i++];
+    for(let j=0;j<d.cnt;j++){x.fillStyle=d.pts[j*3+2]?d.col2:d.col;x.globalAlpha=d.pts[j*3+2]?0.35:0.5+Math.random()*0.5;x.fillRect(d.pts[j*3],d.pts[j*3+1],sz,sz)}
+    x.globalAlpha=1;setTimeout(ring,140);
+  })();
+}
+slots.A.btn.onclick=()=>startRec('A');
+slots.B.btn.onclick=()=>startRec('B');
+document.getElementById('zSave').onclick=()=>{
+  if(rec)stopRec();
+  const A=slots.A.cv,B=slots.B.cv,w=A.width,pad=Math.round(w*0.08),o=document.createElement('canvas');
+  o.width=w*2+pad*3;o.height=w+pad*3;const x=o.getContext('2d');
+  x.fillStyle='#0d0a14';x.fillRect(0,0,o.width,o.height);
+  [[A,slots.A.lab.value],[B,slots.B.lab.value]].forEach(([c,l],i)=>{const ox=pad+i*(w+pad);x.drawImage(c,ox,pad);x.fillStyle='#e8c46a';x.font=Math.round(w/14)+'px Cormorant Garamond,serif';x.textAlign='center';x.fillText(l,ox+w/2,w+pad*2.2)});
+  o.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='lustro-emocji.png';a.click()});
+};
 loop();
 }
 </script>
