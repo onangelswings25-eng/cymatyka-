@@ -62,7 +62,7 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 <div id="meter" style="height:8px;border-radius:4px;background:var(--panel);margin-top:14px;overflow:hidden"><div id="lvl" style="height:100%;width:0;background:var(--acc)"></div></div>
 <div id="msg"></div>
 <div id="stat" style="color:var(--soft);font-size:12px"></div>
-<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 4</footer>
+<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 5</footer>
 </main>
 
 <script>
@@ -89,20 +89,20 @@ scatter();
 
 // tryby drgań płytki Chladniego, posortowane od najprostszych
 const modes=[];
-for(let n=1;n<=14;n++)for(let m=0;m<n;m++)if((n+m)%2===1||m===0||n-m>1)modes.push([n,m]);
-modes.sort((a,b)=>(a[0]*a[0]+a[1]*a[1])-(b[0]*b[0]+b[1]*b[1]));
+for(let n=1;n<=14;n++)for(let m=0;m<n;m++){modes.push([n,m,1]);modes.push([n,m,-1])}
+modes.sort((a,b)=>(a[0]*a[0]+a[1]*a[1])-(b[0]*b[0]+b[1]*b[1])||b[2]-a[2]);
 const FMIN=70,FMAX=1100;
 function modeFor(f){const t=Math.log(f/FMIN)/Math.log(FMAX/FMIN);return Math.max(0,Math.min(modes.length-1,Math.floor(t*modes.length)))}
 
 let cur=null,vol=0;
 const PI=Math.PI;
-function field(x,y,n,m){return Math.cos(n*PI*x)*Math.cos(m*PI*y)-Math.cos(m*PI*x)*Math.cos(n*PI*y)}
+function field(x,y,n,m,k){return Math.cos(n*PI*x)*Math.cos(m*PI*y)+k*Math.cos(m*PI*x)*Math.cos(n*PI*y)}
 
 function step(){
   if(cur&&vol>0){
-    const [n,m]=cur,a=0.012+0.05*Math.min(1,vol);
+    const [n,m,k]=cur,a=0.012+0.05*Math.min(1,vol);
     for(let i=0;i<N;i++){
-      const v=Math.abs(field(px[i],py[i],n,m));
+      const v=Math.abs(field(px[i],py[i],n,m,k));
       let x=px[i]+(Math.random()-0.5)*v*a,y=py[i]+(Math.random()-0.5)*v*a;
       px[i]=x<0?-x:x>1?2-x:x;py[i]=y<0?-y:y>1?2-y:y;
     }
