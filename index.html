@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cymatyka – zobacz swój ton</title>
+<meta name="description" content="Zanuć, a drobinki ułożą się we wzór Twojego tonu. Cymatyka na żywo – Happy M.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Nunito+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d0a14;--ink:#f3ecff;--soft:#b9aecb;--acc:#e8c46a;--panel:#1a1426}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Nunito Sans",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+main{max-width:640px;margin:0 auto;padding:20px 16px 40px}
+h1{font:600 38px/1.05 "Cormorant Garamond",serif;margin:4px 0 6px}
+.lead{color:var(--soft);margin:0 0 16px}
+#stage{position:relative;width:100%;aspect-ratio:1;border-radius:50%;overflow:hidden;background:radial-gradient(circle,#1c1530 0%,#0b0812 75%);box-shadow:0 0 60px #6b4fa033}
+canvas{width:100%;height:100%;display:block}
+#hz{position:absolute;left:0;right:0;bottom:9%;text-align:center;font:600 20px "Cormorant Garamond",serif;color:var(--acc);text-shadow:0 0 12px #000}
+#hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:22%;color:var(--soft);font-size:15px;pointer-events:none}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button,.file{flex:1 1 140px;min-height:48px;border:0;border-radius:14px;background:var(--panel);color:var(--ink);font:600 16px "Nunito Sans",sans-serif;padding:10px 14px;cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center}
+button.main{background:var(--acc);color:#1a1205}
+button.on{outline:2px solid var(--acc)}
+button:focus-visible,.file:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+label.t{display:block;margin-top:18px;color:var(--soft);font-size:14px}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+.sw{display:flex;gap:10px;margin-top:8px}
+.sw button{flex:0 0 44px;min-height:44px;border-radius:50%;padding:0}
+#msg{min-height:1.5em;color:var(--acc);font-size:14px;margin-top:10px}
+footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<h1>Zobacz swój ton</h1>
+<p class="lead">Zanuć jeden dźwięk i trzymaj go chwilę. Drobinki ułożą się we wzór Twojej wibracji. Zmień ton, a wzór się przesypie.</p>
+
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div id="hint">Kliknij „Włącz mikrofon” i zanuć</div>
+  <div id="hz"></div>
+</div>
+
+<div class="row">
+  <button id="mic" class="main">Włącz mikrofon</button>
+  <label class="file">Wgraj nagranie<input id="file" type="file" accept="audio/*"></label>
+</div>
+<div class="row">
+  <button id="scatter">Rozsyp</button>
+  <button id="save">Zapisz obraz</button>
+</div>
+
+<label class="t" for="tone">Albo przesuń ton ręcznie: <span id="toneV">—</span></label>
+<input id="tone" type="range" min="0" max="1000" value="0">
+
+<label class="t">Kolor pyłu</label>
+<div class="sw" id="sw"></div>
+
+<div id="msg"></div>
+<footer>Happy M. · cymatyka – dźwięk, który staje się formą</footer>
+</main>
+
+<script>
+{
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const hzEl=document.getElementById('hz'),hint=document.getElementById('hint'),msg=document.getElementById('msg');
+const N=window.innerWidth<500?9000:14000;
+const px=new Float32Array(N),py=new Float32Array(N),br=new Float32Array(N);
+let W=0,DPR=1;
+
+const palettes={zloto:['#f7d98b','#e8c46a','#fff3c9'],roz:['#ffb3d1','#f78fb8','#ffe0ee'],turkus:['#8ef0e4','#4fd8c8','#d8fffa'],srebro:['#e6e9f2','#c3c8d6','#ffffff'],fiolet:['#c9a8ff','#a77bff','#eee2ff']};
+let pal='zloto';
+const sw=document.getElementById('sw');
+sw.innerHTML=Object.keys(palettes).map(k=>`<button data-k="${k}" aria-label="${k}" style="background:${palettes[k][1]}"></button>`).join('');
+sw.addEventListener('click',e=>{const k=e.target.dataset.k;if(k){pal=k;mark()}});
+function mark(){for(const b of sw.children)b.classList.toggle('on',b.dataset.k===pal)}
+mark();
+
+function size(){DPR=Math.min(window.devicePixelRatio||1,2);W=Math.round(cv.clientWidth*DPR);cv.width=W;cv.height=W}
+new ResizeObserver(size).observe(cv);size();
+
+function scatter(){for(let i=0;i<N;i++){px[i]=Math.random();py[i]=Math.random();br[i]=Math.random()}}
+scatter();
+
+// tryby drgań płytki Chladniego, posortowane od najprostszych
+const modes=[];
+for(let n=1;n<=14;n++)for(let m=0;m<n;m++)if((n+m)%2===1||m===0||n-m>1)modes.push([n,m]);
+modes.sort((a,b)=>(a[0]*a[0]+a[1]*a[1])-(b[0]*b[0]+b[1]*b[1]));
+const FMIN=70,FMAX=1100;
+function modeFor(f){const t=Math.log(f/FMIN)/Math.log(FMAX/FMIN);return Math.max(0,Math.min(modes.length-1,Math.floor(t*modes.length)))}
+
+let cur=null,vol=0;
+const PI=Math.PI;
+function field(x,y,n,m){return Math.cos(n*PI*x)*Math.cos(m*PI*y)-Math.cos(m*PI*x)*Math.cos(n*PI*y)}
+
+function step(){
+  if(cur&&vol>0){
+    const [n,m]=cur,a=0.012+0.05*Math.min(1,vol);
+    for(let i=0;i<N;i++){
+      const v=Math.abs(field(px[i],py[i],n,m));
+      let x=px[i]+(Math.random()-0.5)*v*a,y=py[i]+(Math.random()-0.5)*v*a;
+      px[i]=x<0?-x:x>1?2-x:x;py[i]=y<0?-y:y>1?2-y:y;
+    }
+  }
+}
+function draw(){
+  ctx.clearRect(0,0,W,W);
+  const c=palettes[pal],s=Math.max(1.2,1.3*DPR),cx=W/2,r=W/2;
+  for(let k=0;k<3;k++){
+    ctx.fillStyle=c[k];
+    for(let i=k;i<N;i+=3){
+      const x=px[i]*W,y=py[i]*W,dx=x-cx,dy=y-cx;
+      if(dx*dx+dy*dy>r*r)continue;
+      ctx.globalAlpha=0.45+0.55*br[i];
+      ctx.fillRect(x,y,s,s);
+    }
+  }
+  ctx.globalAlpha=1;
+}
+function loop(){
+  if(src)listen();
+  for(let k=0;k<3;k++)step();
+  draw();requestAnimationFrame(loop);
+}
+
+// dźwięk
+let ac=null,an=null,buf=null,src=null,stable=0,lastMode=-1;
+const names=['C','C#','D','D#','E','F','F#','G','G#','A','A#','H'];
+function note(f){const n=Math.round(12*Math.log2(f/440))+57;return names[(n%12+12)%12]+Math.floor(n/12)}
+function audio(){if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();an=ac.createAnalyser();an.fftSize=2048;buf=new Float32Array(an.fftSize)}if(ac.state==='suspended')ac.resume();return ac}
+
+function pitch(b,sr){
+  let rms=0;for(let i=0;i<b.length;i++)rms+=b[i]*b[i];rms=Math.sqrt(rms/b.length);
+  if(rms<0.012)return [0,rms];
+  const minL=Math.floor(sr/FMAX),maxL=Math.floor(sr/FMIN);let best=-1,bl=0;
+  for(let l=minL;l<=maxL;l++){let s=0;for(let i=0;i<b.length-l;i++)s+=b[i]*b[i+l];if(s>best){best=s;bl=l}}
+  let e=0;for(let i=0;i<b.length;i++)e+=b[i]*b[i];
+  if(best/e<0.3)return [0,rms];
+  return [sr/bl,rms];
+}
+function setTone(f,v){
+  vol=v;
+  if(!f){hzEl.textContent='';return}
+  const mi=modeFor(f);
+  if(mi!==lastMode){stable++;if(stable>6){lastMode=mi;stable=0;cur=modes[mi]}}else stable=0;
+  if(!cur){cur=modes[mi];lastMode=mi}
+  hzEl.textContent=Math.round(f)+' Hz · '+note(f);
+}
+function listen(){
+  an.getFloatTimeDomainData(buf);
+  const [f,rms]=pitch(buf,ac.sampleRate);
+  setTone(f,f?Math.min(1,rms*12):0);
+}
+
+document.getElementById('mic').addEventListener('click',async e=>{
+  try{
+    audio();
+    const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    if(src)src.disconnect();
+    src=ac.createMediaStreamSource(st);src.connect(an);
+    hint.style.display='none';e.target.textContent='Mikrofon słucha';e.target.classList.add('on');msg.textContent='Zanuć jeden ton i przytrzymaj go kilka sekund.';
+  }catch(err){msg.textContent='Brak dostępu do mikrofonu. Zezwól na mikrofon w Safari albo wgraj nagranie.'}
+});
+
+let el=null;
+document.getElementById('file').addEventListener('change',e=>{
+  const f=e.target.files[0];if(!f)return;
+  audio();
+  if(el){el.pause()}
+  el=new Audio(URL.createObjectURL(f));el.playsInline=true;
+  if(src)src.disconnect();
+  src=ac.createMediaElementSource(el);src.connect(an);an.connect(ac.destination);
+  el.play().then(()=>{hint.style.display='none';msg.textContent='Odtwarzam: '+f.name}).catch(()=>{msg.textContent='Dotknij jeszcze raz, żeby odtworzyć.'});
+  el.onended=()=>{vol=0;msg.textContent='Koniec nagrania. Wzór zostaje tak, jak się ułożył.'};
+});
+
+const tone=document.getElementById('tone'),toneV=document.getElementById('toneV');
+tone.addEventListener('input',()=>{
+  const t=tone.value/1000;if(t===0){vol=0;toneV.textContent='—';return}
+  const f=FMIN*Math.pow(FMAX/FMIN,t);
+  hint.style.display='none';cur=modes[modeFor(f)];lastMode=modeFor(f);vol=0.7;
+  toneV.textContent=Math.round(f)+' Hz';hzEl.textContent=Math.round(f)+' Hz · '+note(f);
+});
+tone.addEventListener('change',()=>{setTimeout(()=>{if(!src)vol=0},2500)});
+
+document.getElementById('scatter').addEventListener('click',scatter);
+document.getElementById('save').addEventListener('click',()=>{
+  const o=document.createElement('canvas');o.width=W;o.height=W;const x=o.getContext('2d');
+  x.fillStyle='#0d0a14';x.fillRect(0,0,W,W);x.drawImage(cv,0,0);
+  o.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='moj-ton.png';a.click()});
+});
+
+loop();
+}
+</script>
+</body>
+</html>
