@@ -59,6 +59,7 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 <label class="t">Kolor pyłu</label>
 <div class="sw" id="sw"></div>
 
+<div id="meter" style="height:8px;border-radius:4px;background:var(--panel);margin-top:14px;overflow:hidden"><div id="lvl" style="height:100%;width:0;background:var(--acc)"></div></div>
 <div id="msg"></div>
 <footer>Happy M. · cymatyka – dźwięk, który staje się formą</footer>
 </main>
@@ -66,7 +67,7 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 <script>
 {
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
-const hzEl=document.getElementById('hz'),hint=document.getElementById('hint'),msg=document.getElementById('msg');
+const lvl=document.getElementById('lvl'),hzEl=document.getElementById('hz'),hint=document.getElementById('hint'),msg=document.getElementById('msg');
 const N=window.innerWidth<500?9000:14000;
 const px=new Float32Array(N),py=new Float32Array(N),br=new Float32Array(N);
 let W=0,DPR=1;
@@ -134,11 +135,11 @@ function audio(){if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)
 
 function pitch(b,sr){
   let rms=0;for(let i=0;i<b.length;i++)rms+=b[i]*b[i];rms=Math.sqrt(rms/b.length);
-  if(rms<0.012)return [0,rms];
+  if(rms<0.003)return [0,rms];
   const minL=Math.floor(sr/FMAX),maxL=Math.floor(sr/FMIN);let best=-1,bl=0;
   for(let l=minL;l<=maxL;l++){let s=0;for(let i=0;i<b.length-l;i++)s+=b[i]*b[i+l];if(s>best){best=s;bl=l}}
   let e=0;for(let i=0;i<b.length;i++)e+=b[i]*b[i];
-  if(best/e<0.3)return [0,rms];
+  if(best/e<0.2)return [0,rms];
   return [sr/bl,rms];
 }
 function setTone(f,v){
@@ -152,17 +153,21 @@ function setTone(f,v){
 function listen(){
   an.getFloatTimeDomainData(buf);
   const [f,rms]=pitch(buf,ac.sampleRate);
-  setTone(f,f?Math.min(1,rms*12):0);
+  setTone(f,f?Math.min(1,0.25+rms*25):0);
+  lvl.style.width=Math.min(100,rms*800)+'%';
 }
 
 document.getElementById('mic').addEventListener('click',async e=>{
   try{
-    audio();
-    const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-    if(src)src.disconnect();
+    const st=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(ac){try{ac.close()}catch(_){}}
+    ac=new (window.AudioContext||window.webkitAudioContext)();
+    an=ac.createAnalyser();an.fftSize=2048;buf=new Float32Array(an.fftSize);
+    await ac.resume();
     src=ac.createMediaStreamSource(st);src.connect(an);
+    const g=ac.createGain();g.gain.value=0;an.connect(g);g.connect(ac.destination);
     hint.style.display='none';e.target.textContent='Mikrofon słucha';e.target.classList.add('on');msg.textContent='Zanuć jeden ton i przytrzymaj go kilka sekund.';
-  }catch(err){msg.textContent='Brak dostępu do mikrofonu. Zezwól na mikrofon w Safari albo wgraj nagranie.'}
+  }catch(err){msg.textContent='Mikrofon nie ruszył: '+(err&&err.name?err.name:err)+'. Zezwól na mikrofon w ustawieniach Safari albo wgraj nagranie.'}
 });
 
 let el=null;
