@@ -61,13 +61,14 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 
 <div id="meter" style="height:8px;border-radius:4px;background:var(--panel);margin-top:14px;overflow:hidden"><div id="lvl" style="height:100%;width:0;background:var(--acc)"></div></div>
 <div id="msg"></div>
-<footer>Happy M. · cymatyka – dźwięk, który staje się formą</footer>
+<div id="stat" style="color:var(--soft);font-size:12px"></div>
+<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 4</footer>
 </main>
 
 <script>
 {
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
-const lvl=document.getElementById('lvl'),hzEl=document.getElementById('hz'),hint=document.getElementById('hint'),msg=document.getElementById('msg');
+const stat=document.getElementById('stat'),lvl=document.getElementById('lvl'),hzEl=document.getElementById('hz'),hint=document.getElementById('hint'),msg=document.getElementById('msg');
 const N=window.innerWidth<500?9000:14000;
 const px=new Float32Array(N),py=new Float32Array(N),br=new Float32Array(N);
 let W=0,DPR=1;
@@ -122,74 +123,89 @@ function draw(){
   ctx.globalAlpha=1;
 }
 function loop(){
-  if(src)listen();
+  if(src)listen();else if(manualUntil&&performance.now()>manualUntil){vol=0;manualUntil=0}
   for(let k=0;k<3;k++)step();
   draw();requestAnimationFrame(loop);
 }
 
 // dźwięk
-let ac=null,an=null,buf=null,src=null,stable=0,lastMode=-1;
+let ac=null,an=null,buf=null,src=null,stable=0,lastMode=-1,manualUntil=0,player=null;
 const names=['C','C#','D','D#','E','F','F#','G','G#','A','A#','H'];
 function note(f){const n=Math.round(12*Math.log2(f/440))+57;return names[(n%12+12)%12]+Math.floor(n/12)}
-function audio(){if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();an=ac.createAnalyser();an.fftSize=2048;buf=new Float32Array(an.fftSize)}if(ac.state==='suspended')ac.resume();return ac}
+function ensure(){
+  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();an=ac.createAnalyser();an.fftSize=2048;buf=new Float32Array(an.fftSize)}
+  if(ac.state!=='running'){try{ac.resume()}catch(_){}}
+}
+document.addEventListener('pointerdown',ensure,{passive:true});
+document.addEventListener('touchend',ensure,{passive:true});
 
 function pitch(b,sr){
   let rms=0;for(let i=0;i<b.length;i++)rms+=b[i]*b[i];rms=Math.sqrt(rms/b.length);
   if(rms<0.003)return [0,rms];
-  const minL=Math.floor(sr/FMAX),maxL=Math.floor(sr/FMIN);let best=-1,bl=0;
+  const minL=Math.floor(sr/FMAX),maxL=Math.min(b.length-1,Math.floor(sr/FMIN));let best=-1,bl=0;
   for(let l=minL;l<=maxL;l++){let s=0;for(let i=0;i<b.length-l;i++)s+=b[i]*b[i+l];if(s>best){best=s;bl=l}}
   let e=0;for(let i=0;i<b.length;i++)e+=b[i]*b[i];
-  if(best/e<0.2)return [0,rms];
+  if(!bl||best/e<0.2)return [0,rms];
   return [sr/bl,rms];
 }
 function setTone(f,v){
   vol=v;
   if(!f){hzEl.textContent='';return}
   const mi=modeFor(f);
-  if(mi!==lastMode){stable++;if(stable>6){lastMode=mi;stable=0;cur=modes[mi]}}else stable=0;
   if(!cur){cur=modes[mi];lastMode=mi}
+  else if(mi!==lastMode){stable++;if(stable>6){lastMode=mi;stable=0;cur=modes[mi]}}else stable=0;
   hzEl.textContent=Math.round(f)+' Hz · '+note(f);
 }
+let tick=0;
 function listen(){
-  an.getFloatTimeDomainData(buf);
+  if(performance.now()<manualUntil)return;
+  if(an.getFloatTimeDomainData)an.getFloatTimeDomainData(buf);
+  else{const u=new Uint8Array(an.fftSize);an.getByteTimeDomainData(u);for(let i=0;i<u.length;i++)buf[i]=(u[i]-128)/128}
   const [f,rms]=pitch(buf,ac.sampleRate);
   setTone(f,f?Math.min(1,0.25+rms*25):0);
   lvl.style.width=Math.min(100,rms*800)+'%';
+  if(++tick%30===0)stat.textContent='dźwięk: '+ac.state+' · poziom '+rms.toFixed(3)+(f?' · ton '+Math.round(f)+' Hz':'');
+}
+function plug(node){
+  if(src){try{src.disconnect()}catch(_){}}
+  if(player){try{player.stop()}catch(_){}player=null}
+  src=node;src.connect(an);
 }
 
 document.getElementById('mic').addEventListener('click',async e=>{
+  ensure();
   try{
     const st=await navigator.mediaDevices.getUserMedia({audio:true});
-    if(ac){try{ac.close()}catch(_){}}
-    ac=new (window.AudioContext||window.webkitAudioContext)();
-    an=ac.createAnalyser();an.fftSize=2048;buf=new Float32Array(an.fftSize);
-    await ac.resume();
-    src=ac.createMediaStreamSource(st);src.connect(an);
+    ensure();
+    plug(ac.createMediaStreamSource(st));
     const g=ac.createGain();g.gain.value=0;an.connect(g);g.connect(ac.destination);
-    hint.style.display='none';e.target.textContent='Mikrofon słucha';e.target.classList.add('on');msg.textContent='Zanuć jeden ton i przytrzymaj go kilka sekund.';
-  }catch(err){msg.textContent='Mikrofon nie ruszył: '+(err&&err.name?err.name:err)+'. Zezwól na mikrofon w ustawieniach Safari albo wgraj nagranie.'}
+    hint.style.display='none';e.target.textContent='Mikrofon słucha';e.target.classList.add('on');
+    msg.textContent=ac.state==='running'?'Zanuć jeden ton i przytrzymaj go kilka sekund.':'Dotknij ekranu jeszcze raz, żeby uruchomić dźwięk.';
+  }catch(err){msg.textContent='Mikrofon nie ruszył: '+(err&&err.name?err.name:err)}
 });
 
-let el=null;
-document.getElementById('file').addEventListener('change',e=>{
+document.getElementById('file').addEventListener('change',async e=>{
   const f=e.target.files[0];if(!f)return;
-  audio();
-  if(el){el.pause()}
-  el=new Audio(URL.createObjectURL(f));el.playsInline=true;
-  if(src)src.disconnect();
-  src=ac.createMediaElementSource(el);src.connect(an);an.connect(ac.destination);
-  el.play().then(()=>{hint.style.display='none';msg.textContent='Odtwarzam: '+f.name}).catch(()=>{msg.textContent='Dotknij jeszcze raz, żeby odtworzyć.'});
-  el.onended=()=>{vol=0;msg.textContent='Koniec nagrania. Wzór zostaje tak, jak się ułożył.'};
+  ensure();msg.textContent='Wczytuję: '+f.name+'…';
+  try{
+    const ab=await f.arrayBuffer();
+    const data=await new Promise((ok,no)=>{const r=ac.decodeAudioData(ab,ok,no);if(r&&r.then)r.then(ok,no)});
+    const s=ac.createBufferSource();s.buffer=data;
+    plug(s);an.connect(ac.destination);player=s;
+    s.onended=()=>{vol=0;msg.textContent='Koniec nagrania. Wzór zostaje tak, jak się ułożył.'};
+    s.start();hint.style.display='none';
+    msg.textContent='Odtwarzam: '+f.name;
+  }catch(err){msg.textContent='Nie umiem odczytać tego pliku ('+f.name+'). Spróbuj nagrania w formacie m4a, mp3 lub wav.'}
 });
 
 const tone=document.getElementById('tone'),toneV=document.getElementById('toneV');
 tone.addEventListener('input',()=>{
-  const t=tone.value/1000;if(t===0){vol=0;toneV.textContent='—';return}
-  const f=FMIN*Math.pow(FMAX/FMIN,t);
-  hint.style.display='none';cur=modes[modeFor(f)];lastMode=modeFor(f);vol=0.7;
+  const t=tone.value/1000;if(t===0){toneV.textContent='—';return}
+  const f=FMIN*Math.pow(FMAX/FMIN,t),mi=modeFor(f);
+  manualUntil=performance.now()+3000;
+  hint.style.display='none';cur=modes[mi];lastMode=mi;vol=0.7;
   toneV.textContent=Math.round(f)+' Hz';hzEl.textContent=Math.round(f)+' Hz · '+note(f);
 });
-tone.addEventListener('change',()=>{setTimeout(()=>{if(!src)vol=0},2500)});
 
 document.getElementById('scatter').addEventListener('click',scatter);
 document.getElementById('save').addEventListener('click',()=>{
