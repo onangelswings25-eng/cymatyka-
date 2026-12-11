@@ -46,6 +46,7 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 <body>
 <main>
 <h1>Zobacz swoją wibrację</h1>
+<div id="err" hidden style="background:#4a1626;color:#ffd6e0;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:14px"></div>
 <div class="tabs"><button id="tT" class="act">Ton</button><button id="tZ">Zdanie</button><button id="tW">Woda</button></div>
 <section id="tonMode">
 <p class="lead">Zanuć jeden dźwięk i trzymaj go chwilę. Drobinki ułożą się we wzór Twojej wibracji. Zmień ton, a wzór się przesypie.</p>
@@ -105,11 +106,14 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 <div style="height:10px;border-radius:5px;background:var(--panel);overflow:hidden"><div id="wChg" style="height:100%;width:0;background:var(--acc)"></div></div>
 <div class="row"><button id="wGo" class="main">Zacznij ładowanie</button><button id="wSave">Zapisz etykietę</button></div>
 <div id="wMsg" style="min-height:1.5em;color:var(--acc);font-size:14px;margin-top:10px"></div>
+<div id="wStat" style="color:var(--soft);font-size:12px"></div>
 </section>
-<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 10</footer>
+<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 11</footer>
 </main>
 
 <script>
+window.addEventListener('error',e=>{const b=document.getElementById('err');if(b){b.hidden=false;b.textContent='Błąd: '+e.message}});
+window.addEventListener('unhandledrejection',e=>{const b=document.getElementById('err');if(b){b.hidden=false;b.textContent='Błąd: '+(e.reason&&e.reason.message||e.reason)}});
 {
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 const stat=document.getElementById('stat'),lvl=document.getElementById('lvl'),hzEl=document.getElementById('hz'),hint=document.getElementById('hint'),msg=document.getElementById('msg');
@@ -306,6 +310,7 @@ async function startRec(k){
     for(let i=Math.floor(80/bw);i<Math.min(fb.length,Math.floor(5000/bw));i++){const m=Math.pow(10,fb[i]/20);num+=i*bw*m;den+=m}
     rec.frames.push({r,f,c:den?num/den:0});
     zlvl.style.width=Math.min(100,r*800)+'%';
+    if(rec.frames.length%25===0)zmsg.textContent='dźwięk: '+ac.state+' · poziom '+r.toFixed(3)+(f?' · ton '+Math.round(f)+' Hz':'');
     if(performance.now()-rec.t0>9000)stopRec();
   },20);
 }
@@ -413,7 +418,7 @@ const wC=document.getElementById('wC'),wx=wC.getContext('2d'),wCoh=document.getE
 const WCOL=['#f2c75c','#ff8fb8','#5fe0d0','#b18cff','#ff9a6b','#e9eef7','#6fe39a','#6fa8ff','#ffd2f0','#c8ff7a'];
 const STAGES=5,WP=4500;
 const wpx=new Float32Array(WP),wpy=new Float32Array(WP),wbr=new Float32Array(WP);
-let wRun=null,wcoh=0,wchg=0,wDone=false,wStage=0,wPat=null,wLast=-1,wSt=0,wVol=0,wSeed=1,wPlan=[],wBase=null;
+let wTick=0,wRun=null,wcoh=0,wchg=0,wDone=false,wStage=0,wPat=null,wLast=-1,wSt=0,wVol=0,wSeed=1,wPlan=[],wBase=null;
 function rnd(){wSeed=(wSeed*1664525+1013904223)>>>0;return wSeed/4294967296}
 function hashStr(t){let h=2166136261>>>0;for(const ch of t){h^=ch.codePointAt(0);h=Math.imul(h,16777619)>>>0}return h}
 function wScatter(){for(let i=0;i<WP;i++){wpx[i]=Math.random();wpy[i]=Math.random();wbr[i]=Math.random()}}
@@ -474,6 +479,7 @@ async function wStart(){
     sa.getFloatTimeDomainData(tb);const [f,r]=pitch(tb,ac.sampleRate);
     F.push({f,r});if(F.length>60)F.shift();
     const voiced=f&&r>0.004;
+    if(++wTick%25===0)document.getElementById('wStat').textContent='dźwięk: '+ac.state+' · poziom '+r.toFixed(3)+(f?' · ton '+Math.round(f)+' Hz':'');
     if(voiced){P.push(f);if(P.length>25)P.shift()}
     const act=F.filter(x=>x.f&&x.r>0.004).length/F.length;
     wcoh=act>0.15?cohOf(F):0;
