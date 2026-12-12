@@ -108,7 +108,7 @@ footer{margin-top:28px;color:var(--soft);font-size:13px;text-align:center}
 <div id="wMsg" style="min-height:1.5em;color:var(--acc);font-size:14px;margin-top:10px"></div>
 <div id="wStat" style="color:var(--soft);font-size:12px"></div>
 </section>
-<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 11</footer>
+<footer>Happy M. · cymatyka – dźwięk, który staje się formą · wersja 12</footer>
 </main>
 
 <script>
@@ -417,15 +417,19 @@ document.getElementById('zSave').onclick=()=>{
 const wC=document.getElementById('wC'),wx=wC.getContext('2d'),wCoh=document.getElementById('wCoh'),wChg=document.getElementById('wChg'),wPct=document.getElementById('wPct'),wMsg=document.getElementById('wMsg'),wGo=document.getElementById('wGo'),wInt=document.getElementById('wInt');
 const WCOL=['#f2c75c','#ff8fb8','#5fe0d0','#b18cff','#ff9a6b','#e9eef7','#6fe39a','#6fa8ff','#ffd2f0','#c8ff7a'];
 const STAGES=5,WP=4500;
+const wModes=[];for(let n=1;n<=16;n++)for(let m=0;m<n;m++)if(!(n%2&&m%2))wModes.push([n,m]);
+wModes.sort((p,q)=>(p[0]*p[0]+p[1]*p[1])-(q[0]*q[0]+q[1]*q[1]));
+function wModeFor(f){const t=Math.log(f/FMIN)/Math.log(FMAX/FMIN);return Math.max(0,Math.min(wModes.length-1,Math.floor(t*wModes.length)))}
+function wField(x,y,n,m,q){return Math.cos(n*PI*x)*Math.cos(m*PI*y)+q*Math.cos(m*PI*x)*Math.cos(n*PI*y)}
 const wpx=new Float32Array(WP),wpy=new Float32Array(WP),wbr=new Float32Array(WP);
-let wTick=0,wRun=null,wcoh=0,wchg=0,wDone=false,wStage=0,wPat=null,wLast=-1,wSt=0,wVol=0,wSeed=1,wPlan=[],wBase=null;
+let wSettle=0,wTick=0,wRun=null,wcoh=0,wchg=0,wDone=false,wStage=0,wPat=null,wLast=-1,wSt=0,wVol=0,wSeed=1,wPlan=[],wBase=null;
 function rnd(){wSeed=(wSeed*1664525+1013904223)>>>0;return wSeed/4294967296}
 function hashStr(t){let h=2166136261>>>0;for(const ch of t){h^=ch.codePointAt(0);h=Math.imul(h,16777619)>>>0}return h}
 function wScatter(){for(let i=0;i<WP;i++){wpx[i]=Math.random();wpy[i]=Math.random();wbr[i]=Math.random()}}
 function wNew(){
   wSeed=(hashStr((wInt.value||'')+'|'+Date.now())||7)>>>0;
   const cols=WCOL.slice();for(let i=cols.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[cols[i],cols[j]]=[cols[j],cols[i]]}
-  wPlan=[];for(let k=0;k<STAGES;k++)wPlan.push({col:cols[k],off:Math.floor(rnd()*13)-6,rot:Math.floor(rnd()*8)*Math.PI/4,mir:rnd()<0.5,fam:rnd()<0.5?1:-1});
+  wPlan=[];for(let k=0;k<STAGES;k++)wPlan.push({col:cols[k],off:Math.floor(rnd()*13)-6,rot:Math.floor(rnd()*8)*Math.PI/4,mir:rnd()<0.5,fam:(rnd()<0.5?1:-1)*(0.35+0.4*rnd())});
   wStage=0;wchg=0;wDone=false;wPat=null;wLast=-1;
   const w=fit(wC);wBase=document.createElement('canvas');wBase.width=w;wBase.height=w;
   wScatter();
@@ -433,14 +437,15 @@ function wNew(){
 function wXY(x,y,pl,w){let u=x-0.5,v=y-0.5;if(pl.mir)u=-u;const c=Math.cos(pl.rot),s=Math.sin(pl.rot);return[(0.5+u*c-v*s)*w,(0.5+u*s+v*c)*w]}
 function wPaint(ctx,w,pl,alpha){
   const sz=Math.max(1.2,w/430),r=w/2;ctx.fillStyle=pl.col;
-  for(let i=0;i<WP;i++){const [X,Y]=wXY(wpx[i],wpy[i],pl,w),dx=X-r,dy=Y-r;if(dx*dx+dy*dy>r*r*0.94)continue;ctx.globalAlpha=alpha*(0.45+0.55*wbr[i]);ctx.fillRect(X,Y,sz,sz)}
+  for(let i=0;i<WP;i++){if(wpx[i]<-1)continue;const [X,Y]=wXY(wpx[i],wpy[i],pl,w),dx=X-r,dy=Y-r;if(dx*dx+dy*dy>r*r*0.94)continue;ctx.globalAlpha=alpha*(0.45+0.55*wbr[i]);ctx.fillRect(X,Y,sz,sz)}
   ctx.globalAlpha=1;
 }
 function wStep(){
   if(!wPat||wVol<=0)return;
+  wSettle++;
   const [n,m]=wPat,k=wPlan[wStage].fam,a=0.012+0.05*wVol;
   for(let i=0;i<WP;i++){
-    const v=Math.abs(field(wpx[i],wpy[i],n,m,k));
+    const v=Math.abs(wField(wpx[i],wpy[i],n,m,k));
     let x=wpx[i]+(Math.random()-0.5)*v*a,y=wpy[i]+(Math.random()-0.5)*v*a;
     wpx[i]=x<0?-x:x>1?2-x:x;wpy[i]=y<0?-y:y>1?2-y:y;
   }
@@ -462,8 +467,11 @@ function cohOf(F){
   return 0.45*cl(1-sd/0.35)+0.3*cl(1-jump/0.1)+0.25*cl(1-cv/0.9);
 }
 function wFreeze(){
-  const w=wBase.width,c=wBase.getContext('2d');wPaint(c,w,wPlan[wStage],0.8);
-  wStage++;wPat=null;wLast=-1;wScatter();
+  const w=wBase.width,c=wBase.getContext('2d'),pl=wPlan[wStage];
+  if(wPat){const sv=wVol;wVol=0.35;for(let q=0;q<80;q++)wStep();wVol=sv;
+    const [n,m]=wPat;for(let i=0;i<WP;i++)if(Math.abs(wField(wpx[i],wpy[i],n,m,pl.fam))>0.12){wpx[i]=-9;wpy[i]=-9}}
+  wPaint(c,w,pl,0.85);
+  wStage++;wPat=null;wLast=-1;wSettle=0;wScatter();
 }
 async function wStart(){
   if(wRun){wStop(false);return}
@@ -486,11 +494,11 @@ async function wStart(){
     wVol=voiced?Math.min(1,0.3+r*20):wVol*0.9;if(wVol<0.02)wVol=0;
     if(P.length>=8){
       const md=P.slice().sort((p,q)=>p-q)[P.length>>1];
-      const mi=Math.max(0,Math.min(modes.length-1,modeFor(md)+wPlan[wStage].off));
-      if(!wPat){wPat=modes[mi];wLast=mi}
-      else if(mi!==wLast){wSt++;if(wSt>20){wPat=modes[mi];wLast=mi;wSt=0}}else wSt=0;
+      const mi=Math.max(0,Math.min(wModes.length-1,wModeFor(md)+wPlan[wStage].off));
+      if(!wPat){wPat=wModes[mi];wLast=mi}
+      else if(mi!==wLast){wSt++;if(wSt>40){wPat=wModes[mi];wLast=mi;wSt=0}}else wSt=0;
     }
-    if(act>0.15)wchg=Math.min(1,wchg+(0.5+0.5*wcoh)*0.02/40);
+    if(act>0.15){const cap=(wStage+1)/STAGES;let nc=Math.min(1,wchg+(0.5+0.5*wcoh)*0.02/40);if(nc>=cap&&wSettle<300)nc=Math.min(nc,cap-0.0001);wchg=nc}
     const stageNow=Math.min(STAGES-1,Math.floor(wchg*STAGES));
     if(stageNow>wStage&&wStage<STAGES-1)wFreeze();
     wCoh.style.width=Math.round(wcoh*100)+'%';wChg.style.width=Math.round(wchg*100)+'%';
